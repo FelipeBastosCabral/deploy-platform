@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deploy-platform"
+version = "0.1.0"
+description = "CLI for automating AWS ECS deployments"
+requires-python = ">=3.11"
+dependencies = [
+    "typer",
+    "boto3",
+]
+
+[project.scripts]
+deploy-platform = "deploy_platform.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
