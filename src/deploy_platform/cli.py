@@ -17,10 +17,11 @@ def version():
 
 @app.command()
 def deploy(
+    cluster: str = typer.Option(..., help="Nome do cluster ECS"),
     service: str = typer.Option(..., help="Nome do serviço ECS"),
     tag: str = typer.Option(..., help="Tag da imagem Docker")
 ):
-    deploy_service(service, tag)
+    deploy_service(cluster, service, tag)
 
 
 if __name__ == "__main__":
