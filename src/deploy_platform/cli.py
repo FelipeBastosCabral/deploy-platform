@@ -19,9 +19,10 @@ def version():
 def deploy(
     cluster: str = typer.Option(..., help="Nome do cluster ECS"),
     service: str = typer.Option(..., help="Nome do serviço ECS"),
-    tag: str = typer.Option(..., help="Tag da imagem Docker")
+    tag: str = typer.Option(..., help="Tag da imagem Docker"),
+    region: str = typer.Option(..., help="Região da AWS")
 ):
-    deploy_service(cluster, service, tag)
+    deploy_service(cluster, service, tag, region)
 
 
 if __name__ == "__main__":

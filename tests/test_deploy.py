@@ -1,10 +1,26 @@
-from deploy_platform.ecs.deploy import deploy_service
+from deploy_platform.ecs.deploy import deploy_service, get_service
+
+
+resposta_falsa = {
+    "services": [
+        {"serviceName": "api", "status": "ACTIVE"}
+    ],
+    "failures": []
+}
+
+
+class ClienteFalso:
+    def describe_services(self, cluster, services):
+        return resposta_falsa
+
 
 chamadas = []
 
-def cliente_falso():
-    chamadas.append("cliente chamado")
+
+def cliente_falso(region):
+    chamadas.append(region)
     return "Cliente de teste"
+
 
 def test_deploy_service(monkeypatch, capsys):
     monkeypatch.setattr(
@@ -12,11 +28,22 @@ def test_deploy_service(monkeypatch, capsys):
         cliente_falso
     )
 
-    deploy_service("api", "v1.0")
+    deploy_service("production", "api", "v1.0", "sa-east-1")
 
-    
     captured = capsys.readouterr()
-    
+
     assert "Iniciando deploy do serviço api" in captured.out
     assert "Versão da imagem: v1.0" in captured.out
-    assert "cliente chamado" in chamadas
+    assert "sa-east-1" in chamadas
+
+
+def test_get_service(monkeypatch):
+    monkeypatch.setattr(
+        "deploy_platform.ecs.deploy.get_ecs_client",
+        lambda region: ClienteFalso()
+    )
+
+    response = get_service("production", "api", "sa-east-1")
+
+    assert response["services"][0]["serviceName"] == "api"
+    assert response["services"][0]["status"] == "ACTIVE"
