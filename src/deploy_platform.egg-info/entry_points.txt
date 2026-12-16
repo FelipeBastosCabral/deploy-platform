@@ -1,0 +1,2 @@
+[console_scripts]
+deploy-platform = deploy_platform.cli:app
