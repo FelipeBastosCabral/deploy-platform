@@ -1,6 +1,5 @@
 from deploy_platform.aws.ecs_client import get_ecs_client
 
-
 def deploy_service(cluster: str, service: str, tag: str, region: str):
     ecs = get_ecs_client(region)
 
@@ -16,5 +15,10 @@ def get_service(cluster: str, service: str, region: str):
         cluster=cluster,
         services=[service]
     )
+
+    if not response["services"]:
+        raise ValueError(
+            f"Serviço {service} não encontrado no cluster {cluster}"
+            )
 
     return response
