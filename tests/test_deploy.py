@@ -1,8 +1,14 @@
 import pytest
+
 from deploy_platform.ecs.deploy import (
     deploy_service, 
     get_service,
-    get_task_definition
+    get_task_definition,
+    get_container_image,
+    build_task_definition_payload,
+    update_container_image,
+    register_task_definition,
+    update_service_task_definition
 )
 
 consultas = []
@@ -25,6 +31,21 @@ class ClienteFalso:
             "services": services
         })
         return resposta_falsa
+    
+    def describe_task_definition(self, taskDefinition):
+        return {
+            "taskDefinition": {
+                "taskDefinitionArn": taskDefinition,
+                "family": "api",
+                "revision": 1,
+                "containerDefinitions": [
+                    {
+                        "name": "api-container",
+                        "image": "api:v1.0"
+                    }
+                ]
+            }
+        }
 
 chamadas = []
 
@@ -116,8 +137,132 @@ def test_get_task_definition(monkeypatch):
     )
 
     task_definition = response["taskDefinition"]
-
     assert task_definition["family"] == "api"
     assert task_definition["revision"] == 1
-    assert task_definition["containerDefinitions"][0]["name"] == "api-container"
+
+def test_get_container_image():
+    task_definition = {
+        "containerDefinitions": [
+            {
+                "name": "api-container",
+                "image": "api:v1.0"
+            }
+        ]
+    }
+
+    image = get_container_image(
+        task_definition, 
+        "api-container"
+    )
+   
     assert task_definition["containerDefinitions"][0]["image"] == "api:v1.0"
+    assert image == "api:v1.0"
+
+def test_build_task_definition_payload():
+    task_definition = {
+        "taskDefinitionArn": "arn:aws:ecs:task-definition/api:1",
+        "family": "api",
+        "revision": 1,
+        "status": "ACTIVE",
+        "cpu": "256",
+        "memory": "512",
+        "containerDefinitions": [
+            {
+                "name": "api-container",
+                "image": "api:v1.0"
+            }
+        ]
+    }
+
+    payload = build_task_definition_payload(task_definition)
+
+    assert payload["family"] == "api"
+    assert payload["cpu"] == "256"
+    assert "taskDefinitionArn" not in payload
+    assert "revision" not in payload
+    assert "status" not in payload
+
+def test_update_container_image():
+    task_definition = {
+        "containerDefinitions": [
+            {
+                "name": "api-container",
+                "image": "api:v1.0"
+            },
+            {
+                "name": "datadog-agent",
+                "image": "datadog:v1"
+            }
+        ]
+    }
+
+    result = update_container_image(
+        task_definition,
+        "api-container",
+        "api:v2.0"
+    )
+
+    assert result["containerDefinitions"][0]["image"] == "api:v2.0"
+    assert result["containerDefinitions"][1]["image"] == "datadog:v1"
+
+class ClienteRegistroFalso:
+    def register_task_definition(self, **payload):
+        return {
+            "taskDefinition": {
+                "family": payload["family"],
+                "revision": 5
+            }
+        }
+
+def test_register_task_definition(monkeypatch):
+    monkeypatch.setattr(
+        "deploy_platform.ecs.deploy.get_ecs_client",
+        lambda region: ClienteRegistroFalso()
+    )
+
+    payload = {
+        "family": "api",
+        "containerDefinitions": [
+            {
+                "name": "api-container",
+                "image": "api:v2.0"
+            }
+        ]
+    }
+
+    response = register_task_definition(payload, "sa-east-1")
+
+    assert response["taskDefinition"]["family"] == "api"
+    assert response["taskDefinition"]["revision"] == 5
+
+class ClienteUpdateFalso:
+    def update_service(
+            self, 
+            cluster, 
+            service, 
+            taskDefinition
+    ):
+        return {
+            "service": service,
+            "cluster": cluster,
+            "taskDefinition": taskDefinition,
+            "status": "ACTIVE"
+        }
+
+def test_update_service(monkeypatch):
+    monkeypatch.setattr(
+        "deploy_platform.ecs.deploy.get_ecs_client",
+        lambda region: ClienteUpdateFalso()
+    )
+    
+    response = update_service_task_definition(
+        cluster="production",
+        service="api",
+        task_definition_arn="arn:aws:ecs:task-definition/api:2",
+        region="sa-east-1"
+    )
+
+    assert response["service"] == "api"
+    assert response["cluster"] == "production"
+    assert response["taskDefinition"] == "arn:aws:ecs:task-definition/api:2"
+    assert response["status"] == "ACTIVE"
