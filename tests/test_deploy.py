@@ -12,6 +12,9 @@ from deploy_platform.ecs.deploy import (
 )
 
 consultas = []
+registros = []
+atualizacoes = []
+esperas = []
 
 resposta_falsa = {
     "services": [
@@ -23,6 +26,14 @@ resposta_falsa = {
     ],
     "failures": []
 }
+
+class WaiterFalso:
+    def wait(self, cluster, services, WaiterConfig):
+        esperas.append({
+            "cluster": cluster,
+            "services": services,
+            "config": WaiterConfig
+        })
 
 class ClienteFalso:
     def describe_services(self, cluster, services):
@@ -46,8 +57,34 @@ class ClienteFalso:
                 ]
             }
         }
+    def register_task_definition(self, **payload):
+        registros.append(payload)
+        return {
+            "taskDefinition": {
+                "taskDefinitionArn": "arn:aws:ecs:sa-east-1:123:task-definition/api:2"
+            }
+        }
+
+    def update_service(self, cluster, service, taskDefinition):
+        atualizacoes.append({
+            "cluster": cluster,
+            "service": service,
+            "taskDefinition": taskDefinition
+        })
+
+    def get_waiter(self, waiter_name):
+        return WaiterFalso()
+    
+        return {
+            "service": service,
+            "cluster": cluster,
+            "taskDefinition": taskDefinition,
+            "status": "ACTIVE"
+        }
 
 chamadas = []
+registros = []
+atualizacoes = []
 
 def cliente_falso(region):
     chamadas.append(region)
@@ -59,13 +96,23 @@ def test_deploy_service(monkeypatch, capsys):
         cliente_falso
     )
 
-    deploy_service("production", "api", "v1.0", "sa-east-1")
+    deploy_service("production", "api", "v2.0", "sa-east-1")
 
     captured = capsys.readouterr()
 
     assert "Serviço: api" in captured.out
-    assert "Nova versão da imagem: v1.0" in captured.out
+    assert "Nova versão da imagem: v2.0" in captured.out
     assert "sa-east-1" in chamadas
+    assert registros[0]["containerDefinitions"][0]["image"] == "api:v2.0"
+    assert atualizacoes[0]["cluster"] == "production"
+    assert atualizacoes[0]["service"] == "api"
+    assert atualizacoes[0]["taskDefinition"] == (
+    "arn:aws:ecs:sa-east-1:123:task-definition/api:2"
+    )
+    assert esperas[0]["cluster"] == "production"
+    assert esperas[0]["services"] == ["api"]
+    assert esperas[0]["config"]["Delay"] == 15
+    assert esperas[0]["config"]["MaxAttempts"] == 40
 
 def test_get_service(monkeypatch):
     consultas.clear()
@@ -187,7 +234,7 @@ def test_update_container_image():
         "containerDefinitions": [
             {
                 "name": "api-container",
-                "image": "api:v1.0"
+                "image": "api:v2.0"
             },
             {
                 "name": "datadog-agent",
@@ -236,6 +283,9 @@ def test_register_task_definition(monkeypatch):
     assert response["taskDefinition"]["revision"] == 5
 
 class ClienteUpdateFalso:
+    def get_waiter(self, waiter_name):
+        return WaiterFalso()
+
     def update_service(
             self, 
             cluster, 
@@ -266,3 +316,4 @@ def test_update_service(monkeypatch):
     assert response["cluster"] == "production"
     assert response["taskDefinition"] == "arn:aws:ecs:task-definition/api:2"
     assert response["status"] == "ACTIVE"
+

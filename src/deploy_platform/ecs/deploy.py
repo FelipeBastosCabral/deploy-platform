@@ -1,5 +1,7 @@
 from deploy_platform.aws.ecs_client import get_ecs_client
 
+from botocore.exceptions import WaiterError
+
 def deploy_service(cluster: str, service: str, tag: str, region: str):
 
     task_definition = get_task_definition(
@@ -17,13 +19,34 @@ def deploy_service(cluster: str, service: str, tag: str, region: str):
         container_name
     )
 
+    new_image = current_image.rsplit(":", 1)[0] + ":" + tag
+    update_container_image(
+        task_definition_data,
+        container_name,
+        new_image
+    )
+
+    payload = build_task_definition_payload(task_definition_data)
+
+    nova_task_definition = register_task_definition(payload, region)
+
+    nova_task_definition_arn = nova_task_definition["taskDefinition"]["taskDefinitionArn"]
+
+    response = update_service_task_definition(
+        cluster,
+        service,
+        nova_task_definition_arn,
+        region
+    )
+
     print(f"Container: {container_name}")
-    print(f"Imagem atual: {current_image}")
+    print(f"Nova imagem: {new_image}")
     print(f"Cluster: {cluster}")
     print(f"Serviço: {service}")
     print(f"Task Definition atual: {task_definition_data['taskDefinitionArn']}")
     print(f"Nova versão da imagem: {tag}")
-
+    
+    return response
 
 def get_service(cluster: str, service: str, region: str):
     ecs = get_ecs_client(region)
@@ -96,6 +119,7 @@ def update_container_image(
     container_name: str,
     new_image: str
 ):
+
     containers = task_definition["containerDefinitions"]
 
     for container in containers:
@@ -126,5 +150,20 @@ def update_service_task_definition(
         service=service,
         taskDefinition=task_definition_arn
     )
+    waiter = ecs.get_waiter("services_stable")
+    
+    try:
+        waiter.wait(
+            cluster=cluster, 
+            services=[service],
+            WaiterConfig={
+                "Delay": 15,
+                "MaxAttempts": 40
+            }
+        )
+    except WaiterError as erro:
+        raise
 
     return response
+
+#a funçao return 
