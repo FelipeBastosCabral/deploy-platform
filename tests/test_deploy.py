@@ -8,7 +8,8 @@ from deploy_platform.ecs.deploy import (
     build_task_definition_payload,
     update_container_image,
     register_task_definition,
-    update_service_task_definition
+    update_service_task_definition,
+    WaiterError
 )
 
 consultas = []
@@ -28,12 +29,28 @@ resposta_falsa = {
 }
 
 class WaiterFalso:
+    def __init__(self, falhar=False):
+        self.falhar = falhar
+
     def wait(self, cluster, services, WaiterConfig):
         esperas.append({
             "cluster": cluster,
             "services": services,
             "config": WaiterConfig
         })
+        if self.falhar:
+            raise WaiterError(
+                name="services_stable",
+                reason="O serviço ECS não estabilizou após atingir o limite de tentativas.",
+                last_response={
+                    "services": [
+                        {
+                            "serviceName": "api",
+                            "status": "DRAINING"
+                        }
+                    ]
+                }
+            )
 
 class ClienteFalso:
     def describe_services(self, cluster, services):
@@ -283,8 +300,11 @@ def test_register_task_definition(monkeypatch):
     assert response["taskDefinition"]["revision"] == 5
 
 class ClienteUpdateFalso:
+    def __init__(self, falhar=False):
+        self.falhar = falhar
+
     def get_waiter(self, waiter_name):
-        return WaiterFalso()
+        return WaiterFalso(self.falhar)
 
     def update_service(
             self, 
@@ -316,4 +336,18 @@ def test_update_service(monkeypatch):
     assert response["cluster"] == "production"
     assert response["taskDefinition"] == "arn:aws:ecs:task-definition/api:2"
     assert response["status"] == "ACTIVE"
+
+def test_update_service_waiter_error(monkeypatch):
+    monkeypatch.setattr(
+        "deploy_platform.ecs.deploy.get_ecs_client",
+        lambda region: ClienteUpdateFalso(falhar=True)
+    )
+
+    with pytest.raises(WaiterError):
+        update_service_task_definition(
+            cluster="production",
+            service="api",
+            task_definition_arn="arn:aws:ecs:task-definition/api:2",
+            region="sa-east-1"
+        )
 
