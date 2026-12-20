@@ -1,4 +1,5 @@
 import typer
+from botocore.exceptions import ClientError, WaiterError
 from deploy_platform.ecs.deploy import deploy_service
 
 app = typer.Typer(
@@ -22,7 +23,19 @@ def deploy(
     tag: str = typer.Option(..., help="Tag da imagem Docker"),
     region: str = typer.Option(..., help="Região da AWS")
 ):
-    deploy_service(cluster, service, tag, region)
+    if (
+        not cluster.strip()
+        or not service.strip()
+        or not tag.strip()
+        or not region.strip()
+    ):
+        typer.echo("Erro: todos os parâmetros são obrigatórios.", err=True)
+        raise typer.Exit(code=1)
+    try:
+        deploy_service(cluster, service, tag, region)
+    except (ClientError, WaiterError) as erro:
+        typer.echo(f"Erro no deploy: {erro}", err=True)
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,8 @@
 import pytest
+from typer.testing import CliRunner
+from deploy_platform.cli import app
+
+runner = CliRunner()
 
 from deploy_platform.ecs.deploy import (
     deploy_service, 
@@ -16,6 +20,7 @@ consultas = []
 registros = []
 atualizacoes = []
 esperas = []
+chamadas = []
 
 resposta_falsa = {
     "services": [
@@ -91,17 +96,6 @@ class ClienteFalso:
 
     def get_waiter(self, waiter_name):
         return WaiterFalso()
-    
-        return {
-            "service": service,
-            "cluster": cluster,
-            "taskDefinition": taskDefinition,
-            "status": "ACTIVE"
-        }
-
-chamadas = []
-registros = []
-atualizacoes = []
 
 def cliente_falso(region):
     chamadas.append(region)
@@ -351,3 +345,35 @@ def test_update_service_waiter_error(monkeypatch):
             region="sa-east-1"
         )
 
+def test_cli_deploy(monkeypatch):
+    chamadas.clear()
+    def deploy_falso(cluster, service, tag, region):
+        chamadas.append({
+            "cluster": cluster,
+            "service": service,
+            "tag": tag,
+            "region": region,
+        })
+    monkeypatch.setattr(
+        "deploy_platform.cli.deploy_service",
+        deploy_falso
+    )
+    result = runner.invoke(
+        app,
+        [
+        "deploy", 
+        "--cluster", 
+        "production",
+        "--service",
+        "api",
+        "--tag",
+        "v2.0",
+        "--region",
+        "us-east-2"
+        ]
+    )
+    assert result.exit_code == 0
+    assert chamadas[0]["cluster"] == "production"
+    assert chamadas[0]["service"] == "api"
+    assert chamadas[0]["tag"] == "v2.0"
+    assert chamadas[0]["region"] == "us-east-2"
