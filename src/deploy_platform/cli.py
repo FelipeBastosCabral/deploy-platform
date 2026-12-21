@@ -33,7 +33,7 @@ def deploy(
         raise typer.Exit(code=1)
     try:
         deploy_service(cluster, service, tag, region)
-    except (ClientError, WaiterError) as erro:
+    except (ClientError, WaiterError, ValueError) as erro:
         typer.echo(f"Erro no deploy: {erro}", err=True)
         raise typer.Exit(code=1)
 

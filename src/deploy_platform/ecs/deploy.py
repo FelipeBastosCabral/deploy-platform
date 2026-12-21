@@ -152,17 +152,14 @@ def update_service_task_definition(
     )
     waiter = ecs.get_waiter("services_stable")
     
-    try:
-        waiter.wait(
-            cluster=cluster, 
-            services=[service],
-            WaiterConfig={
-                "Delay": 15,
-                "MaxAttempts": 40
-            }
-        )
-    except WaiterError as erro:
-        raise
+    waiter.wait(
+        cluster=cluster, 
+        services=[service],
+        WaiterConfig={
+            "Delay": 15,
+            "MaxAttempts": 40
+        }
+    )
 
     return response
 

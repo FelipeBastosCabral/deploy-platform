@@ -377,3 +377,31 @@ def test_cli_deploy(monkeypatch):
     assert chamadas[0]["service"] == "api"
     assert chamadas[0]["tag"] == "v2.0"
     assert chamadas[0]["region"] == "us-east-2"
+
+def test_cli_deploy_error(monkeypatch):
+    def deploy_com_erro(*args, **kwargs):
+        raise WaiterError(
+        name="services_stable",
+        reason="O serviço ECS não estabilizou.",
+        last_response={}
+        )
+    monkeypatch.setattr(
+        "deploy_platform.cli.deploy_service",
+        deploy_com_erro
+    )
+    result = runner.invoke(
+        app,
+        [
+        "deploy", 
+        "--cluster", 
+        "production",
+        "--service",
+        "api",
+        "--tag",
+        "v2.0",
+        "--region",
+        "us-east-2"
+        ]
+    )
+    assert result.exit_code == 1
+    assert "Erro no deploy" in result.output
