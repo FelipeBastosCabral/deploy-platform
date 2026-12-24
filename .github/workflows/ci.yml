@@ -35,4 +35,15 @@ jobs:
                  context: .
                  file: ./Dockerfile
                  push: false
+                 tags: deploy-platform:ci
+                 load: true
     
+            - name: Run Trivy vulnerability scanner
+              uses: aquasecurity/trivy-action@v0.36.0
+              with:
+                image-ref: deploy-platform:ci
+                format: table
+                exit-code: '0'
+                ignore-unfixed: true
+                vuln-type: os,library
+                severity: CRITICAL,HIGH
