@@ -1,6 +1,7 @@
 import typer
 from botocore.exceptions import ClientError, WaiterError
 from deploy_platform.ecs.deploy import deploy_service
+from deploy_platform.ecr.repository import describe_repositories
 
 app = typer.Typer(
     help="Ferramenta para automatizar deploys no AWS ECS."
@@ -37,6 +38,10 @@ def deploy(
         typer.echo(f"Erro no deploy: {erro}", err=True)
         raise typer.Exit(code=1)
 
+@app.command("list-repositories")
+def repositories(region: str):
+    describe_repositories(region)
 
 if __name__ == "__main__":
     app()
+
