@@ -10,3 +10,12 @@ def docker_login(region: str):
         print("Docker login successful")
     else:
         raise RuntimeError(f"Docker login failed {completed_process.stderr}")
+
+def docker_build(name: str, tag: str, path: str):
+    command = ["docker", "build", "-t", f"{name}:{tag}", path]
+    completed_process = subprocess.run(command, capture_output=True, text=True)
+
+    if completed_process.returncode ==0:
+        print("Sucesso")
+    else:
+        raise RuntimeError("Erro")
