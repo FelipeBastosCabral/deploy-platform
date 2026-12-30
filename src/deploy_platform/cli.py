@@ -3,7 +3,10 @@ from botocore.exceptions import ClientError, WaiterError
 from deploy_platform.ecs.deploy import deploy_service
 from deploy_platform.ecr.repository import describe_repositories
 from deploy_platform.ecr.repository import describe_repository
-from deploy_platform.ecr.docker import docker_login
+from deploy_platform.ecr.docker import docker_login, docker_build, docker_push
+from deploy_platform.ecr.repository import create_repository_if_not_exists
+
+
 
 app = typer.Typer(
     help="Ferramenta para automatizar deploys no AWS ECS."
@@ -41,24 +44,46 @@ def deploy(
 
 @app.command("list-repositories")
 def repositories(region: str):
-    describe_repositories(region)
+    try:
+        describe_repositories(region)
+    except ClientError as error:
+        typer.echo(error)
+        raise typer.Exit(code=1)
 
 @app.command("get-repository")
 def get_repository (repository_name: str, region: str):
-    repository_details = describe_repository(repository_name, region)
-    print(repository_details[0]["repositoryName"])
-    print(repository_details[0]["repositoryUri"])
+    try:
+        repository_details = describe_repository(repository_name, region)
+        print(repository_details[0]["repositoryName"])
+        print(repository_details[0]["repositoryUri"])
+    except ClientError as error:
+        typer.echo(error)
+        raise typer.Exit(code=1)        
 
 @app.command("login-ecr")
 def login_ecr(region: str):
     try:
         docker_login(region)
-    except RuntimeError as error:
+    except (RuntimeError, ClientError, FileNotFoundError) as error:
+        typer.echo(error)
+        raise typer.Exit(code=1)
+
+@app.command("build-image")
+def build_image(
+    name: str = typer.Option(..., help="Nome da imagem Docker"), 
+    tag: str = typer.Option(..., help="Tag da imagem Docker"), 
+    path: str = typer.Option(..., help="Caminho do contexto do Docker Build"),
+    region: str = typer.Option(..., help="Região da AWS")
+):
+    try:
+        docker_login(region)
+        repository_uri = create_repository_if_not_exists (name, region)
+        docker_build(repository_uri, tag, path)
+        docker_push(repository_uri, tag)
+    except (RuntimeError, ClientError, FileNotFoundError) as error:
         typer.echo(error)
         raise typer.Exit(code=1)
         
-
-
 
 if __name__ == "__main__":
     app()

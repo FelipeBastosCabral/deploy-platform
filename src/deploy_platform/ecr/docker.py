@@ -16,6 +16,15 @@ def docker_build(name: str, tag: str, path: str):
     completed_process = subprocess.run(command, capture_output=True, text=True)
 
     if completed_process.returncode ==0:
-        print("Sucesso")
+        print(f"Sucesso, foi construída a imagem {name}:{tag}")
     else:
-        raise RuntimeError("Erro")
+        raise RuntimeError(f"Docker build failed: {completed_process.stderr}")
+
+def docker_push(repository_uri: str, tag: str):
+    command = ["docker", "push", f"{repository_uri}:{tag}"]
+    completed_process = subprocess.run(command, capture_output=True, text=True)
+
+    if completed_process.returncode ==0:
+        print(f"Sucesso, foi enviado a imagem {repository_uri}:{tag}")
+    else:
+        raise RuntimeError(f"Docker push failed: {completed_process.stderr}")
