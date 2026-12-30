@@ -31,7 +31,7 @@ def create_repository_if_not_exists (repository_name: str, region: str):
         if error.response["Error"]["Code"] == "RepositoryNotFoundException":
             client = get_ecr_client(region)
             response = client.create_repository(
-            repositoryName = repository_name
+                repositoryName = repository_name
         )
             repository_uri = response ["repository"]["repositoryUri"]
             return repository_uri
