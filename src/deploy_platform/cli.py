@@ -25,19 +25,23 @@ def version():
 def deploy(
     cluster: str = typer.Option(..., help="Nome do cluster ECS"),
     service: str = typer.Option(..., help="Nome do serviço ECS"),
+    repository_uri: str = typer.Option(..., help="URI do repositório ECR"),
+    container_name: str = typer.Option(..., help="Nome do container ECS"),
     tag: str = typer.Option(..., help="Tag da imagem Docker"),
     region: str = typer.Option(..., help="Região da AWS")
 ):
     if (
         not cluster.strip()
         or not service.strip()
+        or not repository_uri.strip()
+        or not container_name.strip()
         or not tag.strip()
         or not region.strip()
     ):
         typer.echo("Erro: todos os parâmetros são obrigatórios.", err=True)
         raise typer.Exit(code=1)
     try:
-        deploy_service(cluster, service, tag, region)
+        deploy_service(cluster, service, repository_uri, tag, container_name, region)
     except (ClientError, WaiterError, ValueError) as erro:
         typer.echo(f"Erro no deploy: {erro}", err=True)
         raise typer.Exit(code=1)

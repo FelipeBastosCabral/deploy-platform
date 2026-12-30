@@ -8,7 +8,6 @@ from deploy_platform.ecs.deploy import (
     deploy_service, 
     get_service,
     get_task_definition,
-    get_container_image,
     build_task_definition_payload,
     update_container_image,
     register_task_definition,
@@ -107,14 +106,19 @@ def test_deploy_service(monkeypatch, capsys):
         cliente_falso
     )
 
-    deploy_service("production", "api", "v2.0", "sa-east-1")
+    registros.clear()
+    atualizacoes.clear()
+    esperas.clear()
+    chamadas.clear()
+
+    deploy_service("production", "api", "123.dkr.ecr.sa-east-1.amazonaws.com/api", "v2.0", "api-container", "sa-east-1")
 
     captured = capsys.readouterr()
 
     assert "Serviço: api" in captured.out
     assert "Nova versão da imagem: v2.0" in captured.out
     assert "sa-east-1" in chamadas
-    assert registros[0]["containerDefinitions"][0]["image"] == "api:v2.0"
+    assert registros[0]["containerDefinitions"][0]["image"] == ("123.dkr.ecr.sa-east-1.amazonaws.com/api:v2.0")
     assert atualizacoes[0]["cluster"] == "production"
     assert atualizacoes[0]["service"] == "api"
     assert atualizacoes[0]["taskDefinition"] == (
@@ -124,6 +128,7 @@ def test_deploy_service(monkeypatch, capsys):
     assert esperas[0]["services"] == ["api"]
     assert esperas[0]["config"]["Delay"] == 15
     assert esperas[0]["config"]["MaxAttempts"] == 40
+    assert registros[0]["containerDefinitions"][0]["name"] == "api-container"
 
 def test_get_service(monkeypatch):
     consultas.clear()
@@ -198,24 +203,6 @@ def test_get_task_definition(monkeypatch):
     assert task_definition["family"] == "api"
     assert task_definition["revision"] == 1
 
-def test_get_container_image():
-    task_definition = {
-        "containerDefinitions": [
-            {
-                "name": "api-container",
-                "image": "api:v1.0"
-            }
-        ]
-    }
-
-    image = get_container_image(
-        task_definition, 
-        "api-container"
-    )
-   
-    assert task_definition["containerDefinitions"][0]["image"] == "api:v1.0"
-    assert image == "api:v1.0"
-
 def test_build_task_definition_payload():
     task_definition = {
         "taskDefinitionArn": "arn:aws:ecs:task-definition/api:1",
@@ -245,7 +232,7 @@ def test_update_container_image():
         "containerDefinitions": [
             {
                 "name": "api-container",
-                "image": "api:v2.0"
+                "image": "api:v1.0"
             },
             {
                 "name": "datadog-agent",
@@ -257,10 +244,10 @@ def test_update_container_image():
     result = update_container_image(
         task_definition,
         "api-container",
-        "api:v2.0"
+        "123.dkr.ecr.sa-east-1.amazonaws.com/api:v2.0"
     )
 
-    assert result["containerDefinitions"][0]["image"] == "api:v2.0"
+    assert result["containerDefinitions"][0]["image"] == "123.dkr.ecr.sa-east-1.amazonaws.com/api:v2.0"
     assert result["containerDefinitions"][1]["image"] == "datadog:v1"
 
 class ClienteRegistroFalso:
@@ -347,11 +334,13 @@ def test_update_service_waiter_error(monkeypatch):
 
 def test_cli_deploy(monkeypatch):
     chamadas.clear()
-    def deploy_falso(cluster, service, tag, region):
+    def deploy_falso(cluster, service, repository_uri, tag, container_name, region):
         chamadas.append({
             "cluster": cluster,
+            "repository_uri": repository_uri,
             "service": service,
             "tag": tag,
+            "container_name": container_name,
             "region": region,
         })
     monkeypatch.setattr(
@@ -369,7 +358,11 @@ def test_cli_deploy(monkeypatch):
         "--tag",
         "v2.0",
         "--region",
-        "us-east-2"
+        "us-east-2",
+        "--repository-uri",
+        "123.dkr.ecr.us-east-2.amazonaws.com/api",
+        "--container-name",
+        "api-container",
         ]
     )
     assert result.exit_code == 0
@@ -377,8 +370,11 @@ def test_cli_deploy(monkeypatch):
     assert chamadas[0]["service"] == "api"
     assert chamadas[0]["tag"] == "v2.0"
     assert chamadas[0]["region"] == "us-east-2"
+    assert chamadas[0]["repository_uri"] == "123.dkr.ecr.us-east-2.amazonaws.com/api"
+    assert chamadas[0]["container_name"] == "api-container"
 
 def test_cli_deploy_error(monkeypatch):
+    chamadas.clear()
     def deploy_com_erro(*args, **kwargs):
         raise WaiterError(
         name="services_stable",
@@ -397,6 +393,10 @@ def test_cli_deploy_error(monkeypatch):
         "production",
         "--service",
         "api",
+        "--repository-uri",
+        "123.dkr.ecr.us-east-2.amazonaws.com/api",
+        "--container-name",
+        "api-container",
         "--tag",
         "v2.0",
         "--region",

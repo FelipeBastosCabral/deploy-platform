@@ -2,7 +2,7 @@ from deploy_platform.aws.ecs_client import get_ecs_client
 
 from botocore.exceptions import WaiterError
 
-def deploy_service(cluster: str, service: str, tag: str, region: str):
+def deploy_service(cluster: str, service: str, repository_uri: str, tag: str, container_name: str, region: str):
 
     task_definition = get_task_definition(
         cluster, 
@@ -12,14 +12,8 @@ def deploy_service(cluster: str, service: str, tag: str, region: str):
 
     task_definition_data = task_definition["taskDefinition"]
 
-    container_name = task_definition_data["containerDefinitions"][0]["name"]
-
-    current_image = get_container_image(
-        task_definition_data,
-        container_name
-    )
-
-    new_image = current_image.rsplit(":", 1)[0] + ":" + tag
+    new_image = f"{repository_uri}:{tag}"
+    
     update_container_image(
         task_definition_data,
         container_name,
@@ -75,17 +69,6 @@ def get_task_definition(cluster: str, service: str, region: str):
     )
 
     return response
-
-def get_container_image (task_definition: dict, container_name: str):
-    containers = task_definition["containerDefinitions"]
-
-    for container in containers:
-        if container["name"] == container_name:
-            return container["image"]
-
-    raise ValueError(
-        f"Container {container_name} não encontrado na task definition"
-    )
 
 def build_task_definition_payload(task_definition: dict):
     campos_permitidos = [
