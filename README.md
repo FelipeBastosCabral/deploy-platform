@@ -4,30 +4,59 @@
 
 Deploy Platform is a Python command-line tool designed to automate application deployments on Amazon Elastic Container Service (ECS).
 
-The project simplifies the deployment process by retrieving the current ECS service configuration, updating the container image version, registering a new Task Definition revision, and updating the ECS service.
+The tool integrates Docker, Amazon Elastic Container Registry (ECR), and Amazon ECS to simplify the application deployment workflow.
+
+It allows developers to authenticate with ECR, build Docker images, publish images to repositories, and update ECS services with new image versions.
 
 The main goal is to make deployments more consistent, predictable, and easier to operate.
 
 ## Features
 
+### Amazon ECR
+- List existing ECR repositories.
+- Retrieve repository information.
+- Automatically create an ECR repository if it does not exist.
+- Authenticate Docker with Amazon ECR.
+
+### Docker
+- Build Docker images.
+- Push Docker images to Amazon ECR.
+- Automate the image publishing workflow.
+
+### Amazon ECS
 - Retrieve existing ECS services.
 - Retrieve current ECS Task Definitions.
-- Identify the current container image.
-- Update the container image tag.
-- Register a new ECS Task Definition revision.
+- Identify and update a specific container image.
+- Register a new Task Definition revision.
 - Update an ECS service with the new Task Definition.
 - Wait for the ECS service to reach a stable state.
 - Handle AWS API and deployment stabilization errors.
-- Automated tests using Pytest and mocks.
+
+### Quality and CI
+- Automated tests using Pytest.
+- GitHub Actions CI pipeline.
+- Docker image build validation.
+- Container vulnerability scanning using Trivy.
 
 ## Architecture and workflow
 
-The deployment process follows these steps:
+The application supports two main workflows.
 
-1. The developer provides the ECS cluster, service, image tag, and AWS region.
+### 1. Build and publish Docker images
+
+1. The developer provides the image name, tag, Docker context path, and AWS region.
+2. The application authenticates Docker with Amazon ECR.
+3. The application checks whether the repository exists.
+4. If the repository does not exist, it is created.
+5. Docker builds the image using the ECR repository URI.
+6. The image is pushed to Amazon ECR.
+
+### 2. Deploy an application to ECS
+
+1. The developer provides the ECS cluster, service, ECR repository URI, container name, image tag, and AWS region.
 2. The application connects to AWS using Boto3.
 3. The current ECS service and Task Definition are retrieved.
-4. The container image tag is updated.
+4. The specified container image is updated.
 5. A new Task Definition revision is registered.
 6. The ECS service is updated to use the new revision.
 7. The application waits for the service to stabilize.
@@ -41,13 +70,19 @@ The deployment process follows these steps:
 | Boto3 | AWS SDK for Python |
 | Amazon ECS | Container orchestration |
 | Amazon ECR | Container image registry |
+| Docker | Container build and image publishing |
 | Pytest | Automated testing |
-| Docker | Containerization |
+| GitHub Actions | Continuous integration |
+| Trivy | Container vulnerability scanning |
 
 ## Project structure
 
 ```text
 deploy-platform/
+│
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 │
 ├── src/
 │   └── deploy_platform/
@@ -56,15 +91,22 @@ deploy-platform/
 │       │
 │       ├── aws/
 │       │   ├── __init__.py
-│       │   └── ecs_client.py
+│       │   ├── ecs_client.py
+│       │   └── ecr_client.py
 │       │
-│       └── ecs/
+│       ├── ecs/
+│       │   ├── __init__.py
+│       │   └── deploy.py
+│       │
+│       └── ecr/
 │           ├── __init__.py
-│           └── deploy.py
+│           ├── docker.py
+│           └── repository.py
 │
 ├── tests/
 │   └── test_deploy.py
 │
+├── Dockerfile
 ├── pyproject.toml
 └── README.md
 ```
@@ -74,15 +116,12 @@ deploy-platform/
 Before using Deploy Platform, make sure you have:
 
 - Python 3.11 or newer.
+- Docker installed and running.
 - An AWS account.
-- AWS CLI configured or another supported AWS credential provider.
-- An existing Amazon ECS cluster.
-- An existing ECS service.
-- An existing ECS Task Definition.
-- A container image published in Amazon ECR or another registry accessible to ECS.
+- AWS credentials configured through a supported Boto3 credential provider.
 - Appropriate AWS IAM permissions.
-
-**Important:** Deploy Platform automates the deployment process. It does not create AWS infrastructure, build Docker images, or push images to ECR.
+- An existing ECS cluster and service for ECS deployments.
+- An existing ECS Task Definition.
 
 ## Installation
 
@@ -119,8 +158,10 @@ source .venv/bin/activate
 ```bash
 python -m pip install --upgrade pip
 
-pip install .
+pip install -e ".[dev]"
 ```
+
+The editable installation allows changes to the source code to be reflected without reinstalling the package.
 
 ## AWS Configuration
 
@@ -158,25 +199,38 @@ If you use temporary credentials, configure `AWS_SESSION_TOKEN` as well.
 
 ## IAM Permissions
 
-The AWS identity executing Deploy Platform needs permission to perform the ECS operations required by the deployment.
+The AWS identity executing Deploy Platform needs permissions for the operations being performed.
 
-At minimum, review the following permissions:
+### Amazon ECR
+
+| IAM Action | Purpose |
+|---|---|
+| `ecr:GetAuthorizationToken` | Authenticate Docker with ECR |
+| `ecr:DescribeRepositories` | List and retrieve repositories |
+| `ecr:CreateRepository` | Create repositories when they do not exist |
+| `ecr:BatchCheckLayerAvailability` | Check image layers |
+| `ecr:InitiateLayerUpload` | Start image layer uploads |
+| `ecr:UploadLayerPart` | Upload image layer parts |
+| `ecr:CompleteLayerUpload` | Complete image layer uploads |
+| `ecr:PutImage` | Publish the image manifest |
+
+### Amazon ECS
 
 | IAM Action | Purpose |
 |---|---|
 | `ecs:DescribeServices` | Retrieve ECS service information |
 | `ecs:DescribeTaskDefinition` | Retrieve the current Task Definition |
 | `ecs:RegisterTaskDefinition` | Register a new Task Definition revision |
-| `ecs:UpdateService` | Update the ECS service |
+| `ecs:UpdateService` | Update an ECS service |
 | `iam:PassRole` | Pass the Task Role and Execution Role when registering the Task Definition, when applicable |
 
 Use the principle of least privilege. Restrict access to the resources and IAM roles required by your environment.
 
-The ECS Task Execution Role is separate from the identity used to execute Deploy Platform. It must also be configured appropriately for the tasks, including permission to pull private ECR images when applicable.
+The ECS Task Execution Role must also have the appropriate permissions to pull private ECR images.
 
 ## Usage
 
-After installation and AWS configuration, you can use the CLI.
+After installation and AWS configuration, use the `deploy-platform` CLI.
 
 ### Check the application
 
@@ -190,13 +244,55 @@ deploy-platform hello
 deploy-platform version
 ```
 
-### Execute a deployment
+### Amazon ECR commands
+
+**List repositories**
+
+```bash
+deploy-platform list-repositories us-east-2
+```
+
+**Retrieve repository information**
+
+```bash
+deploy-platform get-repository my-app us-east-2
+```
+
+**Authenticate Docker with ECR**
+
+```bash
+deploy-platform login-ecr us-east-2
+```
+
+### Build and publish Docker images
+
+```bash
+deploy-platform build-image \
+  --name my-app \
+  --tag v1.0 \
+  --path . \
+  --region us-east-2
+```
+
+The command automatically:
+
+1. Authenticates Docker with ECR.
+2. Checks whether the repository exists.
+3. Creates the repository if necessary.
+4. Builds the Docker image.
+5. Pushes the image to ECR.
+
+The `--path` parameter specifies the Docker build context.
+
+### Deploy an application to ECS
 
 ```bash
 deploy-platform deploy \
   --cluster production \
   --service api \
-  --tag v2.0 \
+  --repository-uri 123456789012.dkr.ecr.us-east-2.amazonaws.com/my-app \
+  --container-name api-container \
+  --tag v1.0 \
   --region us-east-2
 ```
 
@@ -206,20 +302,18 @@ deploy-platform deploy \
 |---|---|---|
 | `--cluster` | ECS cluster name | `production` |
 | `--service` | ECS service name | `api` |
-| `--tag` | New Docker image tag | `v2.0` |
-| `--region` | AWS region | `us-east-2` |
+| `--repository-uri` | ECR repository URI | `123456789012.dkr.ecr.us-east-2.amazonaws.com/my-app` |
+| `--container-name` | Container name in the Task Definition | `api-container` |
+| `--tag` | Docker image tag | `v1.0` |
+| `--region` | AWS region used for ECS operations | `us-east-2` |
 
-The application uses the existing image reference in the current Task Definition and replaces its tag. Make sure the requested image version has already been published and is accessible to ECS.
+The specified container name must exist in the current ECS Task Definition.
+
+The requested image must already be available in the registry and accessible to ECS before deployment.
 
 ## Testing
 
 The project uses Pytest for automated testing.
-
-Install Pytest:
-
-```bash
-pip install pytest
-```
 
 Run the test suite:
 
@@ -227,13 +321,13 @@ Run the test suite:
 pytest -v
 ```
 
-The tests use mocks to simulate AWS ECS responses and validate the deployment logic without creating AWS resources.
+The current automated tests cover ECS deployment logic and CLI deployment behavior.
 
-They cover:
+They validate scenarios including:
 
 - ECS service retrieval.
 - Task Definition retrieval.
-- Container image identification.
+- Service not found handling.
 - Task Definition payload construction.
 - Container image updates.
 - Task Definition registration.
@@ -242,20 +336,53 @@ They cover:
 - Waiter error handling.
 - CLI execution and parameter handling.
 
+Unit tests use controlled test objects to validate application behavior without creating AWS resources.
+
+## Continuous Integration
+
+The project uses GitHub Actions to automatically validate changes pushed to the `main` branch and pull requests targeting `main`.
+
+The CI pipeline performs the following steps:
+
+1. Checks out the repository.
+2. Sets up Python.
+3. Installs project dependencies.
+4. Executes automated tests using Pytest.
+5. Builds the Docker image.
+6. Scans the Docker image using Trivy.
+
+The pipeline validates the application build and performs container vulnerability scanning without publishing images to ECR or deploying to AWS.
+
+## Docker
+
+The project includes a Dockerfile to package the CLI application.
+
+Build the application image:
+
+```bash
+docker build -t deploy-platform .
+```
+
+Run the CLI inside the container:
+
+```bash
+docker run --rm deploy-platform hello
+```
+
+AWS credentials and configuration must be provided to the container when executing AWS operations.
+
 ## Current limitations
 
-The current implementation focuses on updating an existing ECS service.
+The current implementation focuses on automating Docker image publishing and updating existing ECS services.
 
 The following capabilities are outside the current scope:
 
 - Creating ECS clusters and services.
-- Creating AWS infrastructure.
-- Building Docker images.
-- Pushing images to ECR.
-- Automated rollback.
 - Terraform infrastructure provisioning.
-- GitHub Actions CI/CD integration.
+- Automated rollback.
 - Monitoring and observability dashboards.
+- Kubernetes deployment automation.
+- Automated AWS resource provisioning beyond ECR repository creation.
 
 ## Contributing
 
